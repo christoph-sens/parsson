@@ -16,47 +16,96 @@
 
 package org.eclipse.parsson.jsonpath.regex;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
-/** Parser for the I-Regexp grammar (RFC 9485, section 3). */
+/**
+ * Parser for the I-Regexp grammar (RFC 9485, section 3). It reads every expression to its end, without
+ * recursion, before it applies the limit on nested groups, so that an invalid expression is reported as
+ * invalid even if it also exceeds the limit.
+ */
 final class RegexParser {
     private final String source;
     private int pos;
-    private int nesting;
 
     RegexParser(String source) {
         this.source = source;
     }
 
+    /**
+     * Parses the expression.
+     *
+     * @throws InvalidRegexp if it is not a valid I-Regexp
+     * @throws RegexTooLargeException if it is valid, but nests more than {@link IRegexp#MAX_NESTING} groups
+     */
     RegexTree parse() {
-        RegexTree node = regexp();
-        if (pos != source.length()) {
+        Deque<Group> enclosing = new ArrayDeque<>();
+        Group group = new Group();
+        boolean tooDeep = false;
+        while (pos < source.length()) {
+            int c = next();
+            switch (c) {
+                case '(':
+                    enclosing.push(group);
+                    tooDeep |= enclosing.size() > IRegexp.MAX_NESTING;
+                    group = new Group();
+                    break;
+                case ')':
+                    if (enclosing.isEmpty()) {
+                        throw new InvalidRegexp();
+                    }
+                    RegexTree inner = group.tree();
+                    group = enclosing.pop();
+                    group.add(quantified(inner));
+                    break;
+                case '|':
+                    group.startBranch();
+                    break;
+                default:
+                    group.add(quantified(atom(c)));
+                    break;
+            }
+        }
+        if (!enclosing.isEmpty()) {
             throw new InvalidRegexp();
         }
-        return node;
+        if (tooDeep) {
+            throw new RegexTooLargeException(RegexTooLargeException.NESTING, IRegexp.MAX_NESTING);
+        }
+        return group.tree();
     }
 
-    private RegexTree regexp() {
-        List<RegexTree> branches = new ArrayList<>();
-        branches.add(branch());
-        while (peek() == '|') {
-            pos++;
+    /** The branches of a group, or of the whole expression, read so far. */
+    private static final class Group {
+        private final List<RegexTree> branches = new ArrayList<>();
+        private List<RegexTree> pieces = new ArrayList<>();
+
+        void add(RegexTree piece) {
+            pieces.add(piece);
+        }
+
+        void startBranch() {
             branches.add(branch());
+            pieces = new ArrayList<>();
         }
-        return branches.size() == 1 ? branches.get(0) : new RegexTree.Alternation(branches);
+
+        RegexTree tree() {
+            if (branches.isEmpty()) {
+                return branch();
+            }
+            branches.add(branch());
+            return new RegexTree.Alternation(branches);
+        }
+
+        private RegexTree branch() {
+            return pieces.size() == 1 ? pieces.get(0) : new RegexTree.Sequence(pieces);
+        }
     }
 
-    private RegexTree branch() {
-        List<RegexTree> pieces = new ArrayList<>();
-        while (pos < source.length() && peek() != '|' && peek() != ')') {
-            pieces.add(piece());
-        }
-        return pieces.size() == 1 ? pieces.get(0) : new RegexTree.Sequence(pieces);
-    }
-
-    private RegexTree piece() {
-        RegexTree atom = atom();
+    /** Parses the quantifier after an atom, if there is one. */
+    private RegexTree quantified(RegexTree atom) {
         int c = peek();
         if (c == '*') {
             pos++;
@@ -72,47 +121,56 @@ final class RegexParser {
         }
         if (c == '{') {
             pos++;
-            int min = quantity();
-            int max = min;
+            String min = quantity();
+            String max = min;
             if (peek() == ',') {
                 pos++;
-                max = peek() == '}' ? -1 : quantity();
-                if (max >= 0 && max < min) {
+                max = peek() == '}' ? null : quantity();
+                if (max != null && isLess(max, min)) {
                     throw new InvalidRegexp();
                 }
             }
             expect('}');
-            return new RegexTree.Repeat(atom, min, max);
+            return new RegexTree.Repeat(atom, toInt(min), max == null ? -1 : toInt(max));
         }
         return atom;
     }
 
-    private int quantity() {
+    /** Returns the digits at the current position without leading zeros, so the empty string for zero. */
+    private String quantity() {
         int start = pos;
-        while (pos < source.length() && source.charAt(pos) >= '0' && source.charAt(pos) <= '9') {
+        while (peek() == '0') {
+            pos++;
+        }
+        int significant = pos;
+        while (peek() >= '0' && peek() <= '9') {
             pos++;
         }
         if (start == pos) {
             throw new InvalidRegexp();
         }
-        try {
-            return Integer.parseInt(source.substring(start, pos));
-        } catch (NumberFormatException e) {
-            throw new InvalidRegexp();
-        }
+        return source.substring(significant, pos);
     }
 
-    private RegexTree atom() {
-        int c = next();
+    /** Compares two quantities as digits: they can be too long to convert, and come from documents. */
+    private static boolean isLess(String a, String b) {
+        return a.length() == b.length() ? a.compareTo(b) < 0 : a.length() < b.length();
+    }
+
+    /**
+     * Returns a quantity as an int, or the largest int for greater ones. That makes no difference: so many
+     * repetitions exceed every limit on the size of the program, which is an int, unless they repeat nothing.
+     */
+    private static int toInt(String quantity) {
+        if (quantity.isEmpty()) {
+            return 0;
+        }
+        return quantity.length() > 10 ? Integer.MAX_VALUE : (int) Math.min(Integer.MAX_VALUE, Long.parseLong(quantity));
+    }
+
+    /** Parses an atom other than a group, after its first character. */
+    private RegexTree atom(int c) {
         switch (c) {
-            case '(':
-                if (++nesting > IRegexp.MAX_NESTING) {
-                    throw new InvalidRegexp();
-                }
-                RegexTree inner = regexp();
-                expect(')');
-                nesting--;
-                return inner;
             case '.':
                 // I-Regexp '.' matches any character except line feed and carriage return.
                 return new RegexTree.Chars(CharSet.ranges(true, new int[] {'\n', '\n', '\r', '\r'}));

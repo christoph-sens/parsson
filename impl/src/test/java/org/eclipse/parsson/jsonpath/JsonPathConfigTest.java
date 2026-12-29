@@ -161,9 +161,57 @@ class JsonPathConfigTest {
     void limitsTheSizeOfRegularExpressions() {
         JsonValue document = json("[{'s': 'aaaa', 'p': 'a{4}'}, {'s': 'a', 'p': 'a'}]");
         assertEquals(1, path("$[?match(@.s, 'a{4}')]", JsonPath.MAX_REGEX_SIZE, 5).query(document).size());
-        assertEquals(0, path("$[?match(@.s, 'a{4}')]", JsonPath.MAX_REGEX_SIZE, 4).query(document).size());
         assertEquals(2, path("$[?match(@.s, @.p)]", JsonPath.MAX_REGEX_SIZE, 5).query(document).size());
-        assertEquals(1, path("$[?match(@.s, @.p)]", JsonPath.MAX_REGEX_SIZE, 4).query(document).size());
-        assertEquals(0, PROVIDER.createPath("$[?match(@, 'a{30000}')]").query(json("['a']")).size());
+        for (String test : new String[] {"match", "!match", "search", "!search"}) {
+            String query = "$[?" + test + "(@.s, 'a{4}')]";
+            JsonException literal = assertThrows(JsonException.class, () -> path(query, JsonPath.MAX_REGEX_SIZE, 4));
+            assertTrue(literal.getMessage().contains("more than 4 automaton instructions"), literal.getMessage());
+            assertTrue(literal.getMessage().contains(String.valueOf(query.indexOf('\''))), literal.getMessage());
+            assertTooLarge(path("$[?" + test + "(@.s, @.p)]", JsonPath.MAX_REGEX_SIZE, 4),
+                    "[{'s': 'aaaa', 'p': 'a{4}'}]", "more than 4 automaton instructions");
+        }
+        assertThrows(JsonException.class, () -> PROVIDER.createPath("$[?match(@, 'a{30000}')]"));
+        assertThrows(JsonException.class, () -> PROVIDER.createPath("$[?match(@, 'a{9999999999}')]"));
+    }
+
+    @Test
+    void limitsTheNestingOfGroupsInRegularExpressions() {
+        String nested = new String(new char[100]).replace("\0", "(") + "a" + new String(new char[100]).replace("\0", ")");
+        assertEquals(1, PROVIDER.createPath("$[?match(@, '" + nested + "')]").query(json("['a']")).size());
+        assertThrows(JsonException.class, () -> PROVIDER.createPath("$[?!match(@, '(" + nested + ")')]"));
+        assertTooLarge(PROVIDER.createPath("$[?!match(@.s, @.p)]"), "[{'s': 'b', 'p': '(" + nested + ")'}]",
+                "more than 100 groups");
+    }
+
+    /** RFC 9535, sections 2.4.6 and 2.4.7: false for a pattern that is not an I-Regexp, however large it is. */
+    @Test
+    void invalidRegularExpressionsBeyondTheLimitsGiveFalse() {
+        for (String regexp : new String[] {"(", "a**", "a{9999999999,3}", "(a{1000}){1000}(", "(?:a){9999999999}"}) {
+            JsonValue document = json("[{'s': 'a', 'p': '" + regexp + "'}]");
+            for (String pattern : new String[] {"'" + regexp + "'", "@.p"}) {
+                assertEquals(0, PROVIDER.createPath("$[?match(@.s, " + pattern + ")]").query(document).size(), regexp);
+                assertEquals(1, PROVIDER.createPath("$[?!match(@.s, " + pattern + ")]").query(document).size(), regexp);
+                assertEquals(1, PROVIDER.createPath("$[?!search(@.s, " + pattern + ")]").query(document).size(), regexp);
+            }
+        }
+    }
+
+    /** The function returns false for an argument that is not a string, so the pattern does not matter. */
+    @Test
+    void largeRegularExpressionsDoNotMatterWithoutAString() {
+        JsonValue document = json("[{'s': 1, 'p': 'a{30000}'}, {'p': 'a{30000}'}]");
+        assertEquals(0, PROVIDER.createPath("$[?match(@.s, @.p)]").query(document).size());
+        assertEquals(2, PROVIDER.createPath("$[?!match(@.s, @.p)]").query(document).size());
+    }
+
+    /** Twice each: the second run finds the pattern in the cache. */
+    private static void assertTooLarge(JsonPath path, String json, String message) {
+        for (int i = 0; i < 2; i++) {
+            JsonException query = assertThrows(JsonException.class, () -> path.query(json(json)));
+            assertTrue(query.getMessage().contains(message), query.getMessage());
+            JsonException matcher = assertThrows(JsonException.class,
+                    () -> streamCount(path, json.replace('\'', '"')));
+            assertTrue(matcher.getMessage().contains(message), matcher.getMessage());
+        }
     }
 }
