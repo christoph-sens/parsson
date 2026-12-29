@@ -139,32 +139,25 @@ class IRegexpTest {
         assertFalse(regexp.find("ac"));
     }
 
-    /** {@code ^} and {@code $} follow {@link IRegexp#CARET_AND_DOLLAR_ARE_ANCHORS}. */
+    /** I-Regexp has no anchors: {@code ^} and {@code $} are normal characters (RFC 9485, section 3). */
     @Test
-    void caretAndDollarFollowTheAnchorSetting() {
+    void caretAndDollarAreOrdinaryCharacters() {
         IRegexp caret = IRegexp.compile("^ab").get();
+        assertTrue(caret.matches("^ab"));
+        assertFalse(caret.matches("ab"));
+        assertTrue(caret.find("x^abc"));
+        assertFalse(caret.find("abc"));
+
         IRegexp dollar = IRegexp.compile("ab$").get();
-        IRegexp emptyPass = IRegexp.compile("(^|a){2}").get();
-        if (IRegexp.CARET_AND_DOLLAR_ARE_ANCHORS) {
-            assertTrue(caret.matches("ab"));
-            assertTrue(caret.find("abc"));
-            assertFalse(caret.find("xab"));
-            assertTrue(dollar.matches("ab"));
-            assertTrue(dollar.find("xab"));
-            assertFalse(dollar.find("abc"));
-            // Regular-language semantics: the first pass matches the empty string at '^'.
-            // java.util.regex answers false here; RE2 and Rust's regex answer true.
-            assertTrue(emptyPass.matches("a"));
-        } else {
-            assertTrue(caret.matches("^ab"));
-            assertFalse(caret.matches("ab"));
-            assertTrue(caret.find("x^abc"));
-            assertTrue(dollar.matches("ab$"));
-            assertFalse(dollar.matches("ab"));
-            assertTrue(dollar.find("xab$x"));
-            assertFalse(emptyPass.matches("a"));
-            assertTrue(emptyPass.matches("^a"));
-        }
+        assertTrue(dollar.matches("ab$"));
+        assertFalse(dollar.matches("ab"));
+        assertTrue(dollar.find("xab$x"));
+        assertFalse(dollar.find("xab"));
+
+        IRegexp repeated = IRegexp.compile("(^|a){2}$+").get();
+        assertTrue(repeated.matches("^a$$"));
+        assertTrue(repeated.matches("^^$"));
+        assertFalse(repeated.matches("a$"));
     }
 
     @Test
@@ -263,11 +256,7 @@ class IRegexpTest {
     private static void randomRegexp(Random random, int depth, StringBuilder iregexp, StringBuilder java) {
         int pieces = 1 + random.nextInt(3);
         for (int p = 0; p < pieces; p++) {
-            // Anchors only at the top level: java.util.regex mishandles empty loop passes over anchors.
-            int kind = random.nextInt(depth > 0 ? 9 : 5);
-            if (kind == 5 && depth < 3) {
-                kind = 0;
-            }
+            int kind = random.nextInt(depth > 0 ? 9 : 6);
             switch (kind) {
                 case 0:
                 case 1:
@@ -288,10 +277,10 @@ class IRegexpTest {
                     java.append("[^a]");
                     break;
                 case 5:
-                    boolean begin = random.nextBoolean();
-                    iregexp.append(begin ? "^" : "$");
-                    java.append(anchorInJava(begin));
-                    continue;
+                    String literal = random.nextBoolean() ? "^" : "$";
+                    iregexp.append(literal);
+                    java.append('\\').append(literal);
+                    break;
                 default:
                     iregexp.append('(');
                     java.append("(?:");
@@ -311,19 +300,11 @@ class IRegexpTest {
         }
     }
 
-    /** The java.util.regex equivalent of I-Regexp's {@code ^} or {@code $}. */
-    static String anchorInJava(boolean begin) {
-        if (IRegexp.CARET_AND_DOLLAR_ARE_ANCHORS) {
-            return begin ? "\\A" : "\\z";
-        }
-        return begin ? "\\^" : "\\$";
-    }
-
     private static String randomInput(Random random) {
         StringBuilder sb = new StringBuilder();
         int length = random.nextInt(9);
         for (int i = 0; i < length; i++) {
-            sb.append("aabbc\n".charAt(random.nextInt(6)));
+            sb.append("aabbc^$\n".charAt(random.nextInt(8)));
         }
         return sb.toString();
     }

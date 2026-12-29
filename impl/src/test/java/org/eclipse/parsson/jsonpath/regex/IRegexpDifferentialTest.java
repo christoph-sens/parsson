@@ -30,8 +30,7 @@ import org.junit.jupiter.api.Test;
  * the part of I-Regexp that maps directly to Java, random inputs, and both must agree on {@code match()}
  * and {@code search()}.
  *
- * <p>Anchors are only generated at the start and end of an expression: java.util.regex mishandles empty
- * loop iterations over anchors, see {@code IRegexpTest} for {@code (^|a){2}}.
+ * <p>{@code ^} and {@code $} are ordinary characters in I-Regexp, so Java gets them escaped.
  */
 class IRegexpDifferentialTest {
 
@@ -55,12 +54,12 @@ class IRegexpDifferentialTest {
             StringBuilder java = new StringBuilder();
             if (random.nextInt(8) == 0) {
                 iregexp.append('^');
-                java.append(IRegexpTest.anchorInJava(true));
+                java.append("\\^");
             }
             alternation(random, 3, iregexp, java);
             if (random.nextInt(8) == 0) {
                 iregexp.append('$');
-                java.append(IRegexpTest.anchorInJava(false));
+                java.append("\\$");
             }
             IRegexp ours = IRegexp.compile(iregexp.toString())
                     .orElseThrow(() -> new AssertionError("rejected valid I-Regexp " + iregexp));
@@ -98,8 +97,8 @@ class IRegexpDifferentialTest {
             case 1:
                 int c = ALPHABET[random.nextInt(ALPHABET.length)];
                 if (c == '$') {
-                    // '$' cannot be escaped in I-Regexp, and a bare '$' may be an anchor: use a class.
-                    iregexp.append("[$]");
+                    // I-Regexp has no escape for '$'; it is an ordinary character, alone and in a class.
+                    iregexp.append(random.nextBoolean() ? "$" : "[$]");
                 } else if (isMeta(c)) {
                     iregexp.append('\\').appendCodePoint(c);
                 } else if (c == '\n' || c == '\r' || c == '\t') {
