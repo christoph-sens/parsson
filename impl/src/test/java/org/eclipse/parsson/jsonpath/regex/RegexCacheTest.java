@@ -20,6 +20,7 @@ import static org.eclipse.parsson.jsonpath.regex.IRegexpTest.repeat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Random;
@@ -36,6 +37,16 @@ class RegexCacheTest {
         assertSame(cache.get("a+").get(), cache.get("a+").get());
         assertFalse(cache.get("(").isPresent());
         assertEquals(2, cache.size());
+    }
+
+    @Test
+    void compilesAnExpressionThatIsTooLargeOnlyOnce() {
+        RegexCache cache = new RegexCache();
+
+        RegexTooLargeException first = assertThrows(RegexTooLargeException.class, () -> cache.get("a{20000}"));
+        assertSame(first, assertThrows(RegexTooLargeException.class, () -> cache.get("a{20000}")));
+        assertEquals(1, cache.size());
+        assertEquals(1, cache.instructions());
     }
 
     @Test

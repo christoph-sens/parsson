@@ -182,7 +182,7 @@ public class JsonProviderImpl extends JsonProvider {
      * uses: {@link JsonPath#MAX_VISITED_NODES}, {@link JsonPath#MAX_RESULT_SIZE}, {@link JsonPath#MAX_DEPTH},
      * {@link JsonPath#MAX_BUFFERED_NODES} (default 10,000,000), {@link JsonPath#MAX_NESTING} (default 64) and
      * {@link JsonPath#MAX_REGEX_SIZE}, measured in automaton instructions (default 20,000). Other properties are
-     * ignored.</p>
+     * ignored. The nesting of groups in a regular expression is limited as well, to 100.</p>
      */
     @Override
     public JsonPath createPath(String query, Map<String, ?> config) {

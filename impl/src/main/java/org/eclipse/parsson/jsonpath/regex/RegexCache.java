@@ -37,7 +37,7 @@ public final class RegexCache {
     /** Maximum number of automaton instructions of the expressions per call, by default. */
     static final long MAX_INSTRUCTIONS = 2L * IRegexp.MAX_PROGRAM_SIZE;
 
-    private final Map<String, Optional<IRegexp>> entries = new ConcurrentHashMap<>();
+    private final Map<String, Outcome> entries = new ConcurrentHashMap<>();
 
     /** Instructions of the expressions in {@link #entries}; guarded by the lock. */
     private long instructions;
@@ -77,30 +77,57 @@ public final class RegexCache {
      * Returns the compiled expression, or empty if {@code regexp} is not a valid I-Regexp.
      *
      * @param regexp the expression, typically read from a document
-     * @return the compiled expression, or empty if {@code regexp} is not a valid I-Regexp or exceeds a limit
+     * @return the compiled expression, or empty if {@code regexp} is not a valid I-Regexp
+     * @throws RegexTooLargeException if {@code regexp} is valid, but exceeds a limit
      */
     public Optional<IRegexp> get(String regexp) {
-        Optional<IRegexp> cached = entries.get(regexp);
+        Outcome cached = entries.get(regexp);
         if (cached != null) {
-            return cached;
+            return cached.get();
         }
-        Optional<IRegexp> compiled = IRegexp.compile(regexp, maxProgramSize, budget);
-        long weight = compiled.map(r -> (long) r.programSize()).orElse(1L);
+        Outcome compiled = compile(regexp);
+        long weight = compiled.regexp.map(r -> (long) r.programSize()).orElse(1L);
         synchronized (this) {
             if (entries.size() >= MAX_ENTRIES || instructions + weight > maxInstructions) {
-                for (Optional<IRegexp> evicted : entries.values()) {
-                    evicted.ifPresent(IRegexp::retire);
+                for (Outcome evicted : entries.values()) {
+                    evicted.regexp.ifPresent(IRegexp::retire);
                 }
                 entries.clear();
                 instructions = 0;
             }
-            Optional<IRegexp> concurrent = entries.putIfAbsent(regexp, compiled);
+            Outcome concurrent = entries.putIfAbsent(regexp, compiled);
             if (concurrent != null) {
-                return concurrent;
+                return concurrent.get();
             }
             instructions += weight;
         }
-        return compiled;
+        return compiled.get();
+    }
+
+    private Outcome compile(String regexp) {
+        try {
+            return new Outcome(IRegexp.compile(regexp, maxProgramSize, budget), null);
+        } catch (RegexTooLargeException e) {
+            return new Outcome(Optional.<IRegexp>empty(), e);
+        }
+    }
+
+    /** What compiling an expression gave: the expression, empty if it is invalid, or the limit it exceeds. */
+    private static final class Outcome {
+        final Optional<IRegexp> regexp;
+        private final RegexTooLargeException tooLarge;
+
+        Outcome(Optional<IRegexp> regexp, RegexTooLargeException tooLarge) {
+            this.regexp = regexp;
+            this.tooLarge = tooLarge;
+        }
+
+        Optional<IRegexp> get() {
+            if (tooLarge != null) {
+                throw tooLarge;
+            }
+            return regexp;
+        }
     }
 
     /** Number of cached expressions; for tests. */

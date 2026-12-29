@@ -40,7 +40,7 @@ import org.eclipse.parsson.jsonpath.regex.IRegexp;
  *     <li>{@code maxNesting}: nesting of filters, parenthesized expressions and function calls in the
  *     query string, checked by the parser.</li>
  *     <li>{@code maxRegexSize}: automaton instructions of a regular expression in {@code match()} and
- *     {@code search()}; a larger one is an invalid pattern.</li>
+ *     {@code search()}, checked by the parser for literals and by a run for patterns from the document.</li>
  * </ul>
  */
 final class Limits {
