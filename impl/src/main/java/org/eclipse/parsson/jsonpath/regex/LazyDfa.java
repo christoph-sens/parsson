@@ -16,9 +16,7 @@
 
 package org.eclipse.parsson.jsonpath.regex;
 
-import static org.eclipse.parsson.jsonpath.regex.RegexProgram.BEGIN;
 import static org.eclipse.parsson.jsonpath.regex.RegexProgram.CHAR;
-import static org.eclipse.parsson.jsonpath.regex.RegexProgram.END;
 import static org.eclipse.parsson.jsonpath.regex.RegexProgram.JUMP;
 import static org.eclipse.parsson.jsonpath.regex.RegexProgram.MATCH;
 import static org.eclipse.parsson.jsonpath.regex.RegexProgram.SPLIT;
@@ -30,10 +28,9 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Lazily built deterministic automaton for non-empty inputs. Each state is a set of CHAR
- * instructions waiting for the next code point, plus END instructions that only pass at the end
- * of the input, plus whether MATCH was reached. States and transitions are shared between threads:
- * states are immutable apart from their transition caches, whose entries are published racily but
- * safely (all fields of a state are final).
+ * instructions waiting for the next code point, plus whether MATCH was reached. States and
+ * transitions are shared between threads: states are immutable apart from their transition caches,
+ * whose entries are published racily but safely (all fields of a state are final).
  */
 final class LazyDfa {
 
@@ -64,7 +61,7 @@ final class LazyDfa {
         this.budget = budget;
         this.search = search;
         this.generation = generation;
-        this.start = closureState(null, -1, true, new Scratch(program));
+        this.start = closureState(null, -1, new Scratch(program));
     }
 
     /**
@@ -123,7 +120,7 @@ final class LazyDfa {
                 if (scratch == null) {
                     scratch = new Scratch(program);
                 }
-                following = closureState(state, cp, false, scratch);
+                following = closureState(state, cp, scratch);
                 if (following == null) {
                     return RegexSimulation.resume(program, input, search, state.chars, at);
                 }
@@ -137,7 +134,7 @@ final class LazyDfa {
                 return false;
             }
         }
-        return state.match || state.acceptsAtEnd();
+        return state.match;
     }
 
     /**
@@ -148,9 +145,7 @@ final class LazyDfa {
         final int[] visited;
         int mark;
         final int[] chars;
-        final int[] ends;
         int charCount;
-        int endCount;
         boolean match;
         final int[] stack;
 
@@ -158,7 +153,6 @@ final class LazyDfa {
             int size = program.ops.length;
             visited = new int[size];
             chars = new int[size];
-            ends = new int[size];
             stack = new int[2 * size + 2];
         }
     }
@@ -167,25 +161,23 @@ final class LazyDfa {
      * Computes the state after reading {@code cp} in {@code from}, or the start state if
      * {@code from} is null. Returns null if the state budget is exhausted.
      */
-    private State closureState(State from, int cp, boolean atStart, Scratch scratch) {
+    private State closureState(State from, int cp, Scratch scratch) {
         scratch.mark++;
         scratch.charCount = 0;
-        scratch.endCount = 0;
         scratch.match = false;
         if (from == null) {
-            closure(0, atStart, scratch);
+            closure(0, scratch);
         } else {
             for (int pc : from.chars) {
                 if (program.sets[pc].matches(cp)) {
-                    closure(program.next[pc], false, scratch);
+                    closure(program.next[pc], scratch);
                 }
             }
             if (search) {
-                closure(0, false, scratch);
+                closure(0, scratch);
             }
         }
-        StateKey key = new StateKey(
-                sorted(scratch.chars, scratch.charCount), sorted(scratch.ends, scratch.endCount), scratch.match);
+        StateKey key = new StateKey(sorted(scratch.chars, scratch.charCount), scratch.match);
         State state = states.get(key);
         if (state != null) {
             return state;
@@ -193,11 +185,11 @@ final class LazyDfa {
         if (states.size() >= MAX_STATES) {
             return null;
         }
-        long cost = STATE_OVERHEAD + 4L * (key.chars.length + key.ends.length + ASCII);
+        long cost = STATE_OVERHEAD + 4L * (key.chars.length + ASCII);
         if (!reserve(cost)) {
             return null;
         }
-        State created = new State(key.chars, key.ends, key.match);
+        State created = new State(key.chars, key.match);
         State existing = states.putIfAbsent(key, created);
         if (existing != null) {
             release(cost);
@@ -206,7 +198,7 @@ final class LazyDfa {
         return created;
     }
 
-    private void closure(int startPc, boolean atStart, Scratch scratch) {
+    private void closure(int startPc, Scratch scratch) {
         int[] visited = scratch.visited;
         int[] stack = scratch.stack;
         int mark = scratch.mark;
@@ -222,16 +214,8 @@ final class LazyDfa {
                 case CHAR:
                     scratch.chars[scratch.charCount++] = pc;
                     break;
-                case END:
-                    scratch.ends[scratch.endCount++] = pc;
-                    break;
                 case MATCH:
                     scratch.match = true;
-                    break;
-                case BEGIN:
-                    if (atStart) {
-                        stack[top++] = program.next[pc];
-                    }
                     break;
                 case SPLIT:
                     stack[top++] = program.alt[pc];
@@ -252,40 +236,8 @@ final class LazyDfa {
         return copy;
     }
 
-    /** Whether MATCH is reachable from a pending END instruction once the input is exhausted. */
-    private boolean reachesMatchAtEnd(int startPc) {
-        boolean[] visited = new boolean[program.ops.length];
-        int[] stack = new int[2 * program.ops.length + 2];
-        int top = 0;
-        stack[top++] = startPc;
-        while (top > 0) {
-            int pc = stack[--top];
-            if (visited[pc]) {
-                continue;
-            }
-            visited[pc] = true;
-            switch (program.ops[pc]) {
-                case MATCH:
-                    return true;
-                case END:
-                case JUMP:
-                    stack[top++] = program.next[pc];
-                    break;
-                case SPLIT:
-                    stack[top++] = program.alt[pc];
-                    stack[top++] = program.next[pc];
-                    break;
-                default:
-                    // CHAR needs input; BEGIN fails because the input is not empty.
-                    break;
-            }
-        }
-        return false;
-    }
-
     private final class State {
         final int[] chars;
-        final int[] ends;
         final boolean match;
         final boolean dead;
         /** Transitions on ASCII characters, indexed directly: one lookup per step. */
@@ -293,14 +245,10 @@ final class LazyDfa {
         /** Transitions on other code points, created on first use; null until then. */
         volatile Map<Integer, State> other;
 
-        /** Null until computed. */
-        volatile Boolean acceptsAtEnd;
-
-        State(int[] chars, int[] ends, boolean match) {
+        State(int[] chars, boolean match) {
             this.chars = chars;
-            this.ends = ends;
             this.match = match;
-            this.dead = chars.length == 0 && ends.length == 0 && !match;
+            this.dead = chars.length == 0 && !match;
         }
 
         /** Returns the cached transition on {@code cp}, or null. */
@@ -336,22 +284,6 @@ final class LazyDfa {
                 }
             }
         }
-
-        boolean acceptsAtEnd() {
-            Boolean cached = acceptsAtEnd;
-            if (cached == null) {
-                boolean accepts = false;
-                for (int pc : ends) {
-                    if (reachesMatchAtEnd(program.next[pc])) {
-                        accepts = true;
-                        break;
-                    }
-                }
-                cached = accepts;
-                acceptsAtEnd = cached;
-            }
-            return cached;
-        }
     }
 
     int generation() {
@@ -366,15 +298,13 @@ final class LazyDfa {
     /** Identity of a deterministic state. */
     private static final class StateKey {
         final int[] chars;
-        final int[] ends;
         final boolean match;
         private final int hash;
 
-        StateKey(int[] chars, int[] ends, boolean match) {
+        StateKey(int[] chars, boolean match) {
             this.chars = chars;
-            this.ends = ends;
             this.match = match;
-            this.hash = 31 * (31 * Arrays.hashCode(chars) + Arrays.hashCode(ends)) + Boolean.hashCode(match);
+            this.hash = 31 * Arrays.hashCode(chars) + Boolean.hashCode(match);
         }
 
         @Override
@@ -384,8 +314,7 @@ final class LazyDfa {
             }
             StateKey other = (StateKey) o;
             return match == other.match
-                    && Arrays.equals(chars, other.chars)
-                    && Arrays.equals(ends, other.ends);
+                    && Arrays.equals(chars, other.chars);
         }
 
         @Override

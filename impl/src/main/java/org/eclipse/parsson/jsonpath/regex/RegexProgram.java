@@ -29,9 +29,7 @@ final class RegexProgram {
     static final int CHAR = 0;
     static final int SPLIT = 1;
     static final int JUMP = 2;
-    static final int BEGIN = 3;
-    static final int END = 4;
-    static final int MATCH = 5;
+    static final int MATCH = 3;
 
     final int[] ops;
     final int[] next;
@@ -107,10 +105,6 @@ final class RegexProgram {
                 }
             } else if (node instanceof RegexTree.Chars) {
                 add(CHAR, pc() + 1, -1, ((RegexTree.Chars) node).set);
-            } else if (node instanceof RegexTree.Begin) {
-                add(BEGIN, pc() + 1, -1, NO_SET);
-            } else if (node instanceof RegexTree.End) {
-                add(END, pc() + 1, -1, NO_SET);
             } else if (node instanceof RegexTree.Alternation) {
                 emitAlternation(((RegexTree.Alternation) node).branches);
             } else if (node instanceof RegexTree.Repeat) {

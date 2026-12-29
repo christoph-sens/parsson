@@ -38,8 +38,8 @@
             JSONPath Compliance Test Suite (https://github.com/jsonpath-standard/jsonpath-compliance-test-suite,
             BSD-2-Clause), downloaded for the tests at a fixed commit and checked against its SHA-256.
         -->
-        <jsonpath.cts.commit>20ebdcce5008c8a777ee9c80ad853ecf606950b5</jsonpath.cts.commit>
-        <jsonpath.cts.sha256>f4ab5e3d3c17b40bf59cb0fa94425790b1401eb30c35a54902a119c65c851d36</jsonpath.cts.sha256>
+        <jsonpath.cts.commit>9c3681e0822c4ac3c806c5c9b07c3737bc7d82be</jsonpath.cts.commit>
+        <jsonpath.cts.sha256>9041d15d892e65c6ded600581abed3c2fa988c3987e4dff91db90e5a2eede858</jsonpath.cts.sha256>
         <jsonpath.cts.dir>${project.build.directory}/jsonpath-cts</jsonpath.cts.dir>
     </properties>
 

@@ -29,15 +29,11 @@ import org.junit.jupiter.params.provider.MethodSource;
  * The regular expression cases of the JSONPath Compliance Test Suite, run directly against {@link IRegexp}.
  *
  * <p>Derived from {@code cts.json} of https://github.com/jsonpath-standard/jsonpath-compliance-test-suite at
- * commit 20ebdcce5008c8a777ee9c80ad853ecf606950b5 (BSD-2-Clause): every test whose selector calls
+ * commit 9c3681e0822c4ac3c806c5c9b07c3737bc7d82be (BSD-2-Clause): every test whose selector calls
  * {@code match()} or {@code search()} with a pattern (a string literal, or one read from the document), and
  * for each string the filter applies the function to, whether the test selects it (inverted for
  * {@code !match()} and {@code !search()}). Duplicates are left out, and so are the tests that never reach the
  * regex engine: invalid selectors and non-string arguments. The full selectors run in the TCK.
- *
- * <p>The "explicit caret" and "explicit dollar" cases expect {@code ^} and {@code $} to be anchors, as
- * {@link IRegexp#CARET_AND_DOLLAR_ARE_ANCHORS} has it. When that constant flips because the test suite changes
- * (jsonpath-compliance-test-suite#122), regenerate these cases from the new commit.
  */
 class IRegexpComplianceTest {
 
@@ -82,14 +78,44 @@ class IRegexpComplianceTest {
         {"functions, match, escaped right square bracket", "match", "a[\\].]c", "a.c", true},
         {"functions, match, escaped right square bracket", "match", "a[\\].]c", "a\u2028c", false},
         {"functions, match, escaped right square bracket", "match", "a[\\].]c", "a]c", true},
-        {"functions, match, explicit caret", "match", "^ab.*", "abc", true},
-        {"functions, match, explicit caret", "match", "^ab.*", "axc", false},
-        {"functions, match, explicit caret", "match", "^ab.*", "ab", true},
-        {"functions, match, explicit caret", "match", "^ab.*", "xab", false},
-        {"functions, match, explicit dollar", "match", ".*bc$", "abc", true},
-        {"functions, match, explicit dollar", "match", ".*bc$", "axc", false},
-        {"functions, match, explicit dollar", "match", ".*bc$", "ab", false},
-        {"functions, match, explicit dollar", "match", ".*bc$", "abcx", false},
+        {"functions, match, anchored at the start", "match", "bc", "abc", false},
+        {"functions, match, anchored at the start", "match", "bc", "bc", true},
+        {"functions, match, anchored at the end", "match", "ab", "abc", false},
+        {"functions, match, anchored at the end", "match", "ab", "ab", true},
+        {"functions, match, not matched before a trailing newline", "match", "ab", "ab\n", false},
+        {"functions, match, alternation", "match", "ab|cd", "ab", true},
+        {"functions, match, alternation", "match", "ab|cd", "cd", true},
+        {"functions, match, alternation", "match", "ab|cd", "ac", false},
+        {"functions, match, alternation", "match", "ab|cd", "abcd", false},
+        {"functions, match, alternation, anchored at the start", "match", "ab|cd", "xcd", false},
+        {"functions, match, alternation, anchored at the end", "match", "ab|cd", "abx", false},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "\n", true},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "\r", true},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "\t", true},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "-", true},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "^", true},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "n", false},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "r", false},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "t", false},
+        {"functions, match, single-char escapes in character class", "match", "[\\n\\r\\t\\-\\^]", "\\", false},
+        {"functions, match, caret is an ordinary character", "match", "^ab.*", "abc", false},
+        {"functions, match, caret is an ordinary character", "match", "^ab.*", "axc", false},
+        {"functions, match, caret is an ordinary character", "match", "^ab.*", "ab", false},
+        {"functions, match, caret is an ordinary character", "match", "^ab.*", "xab", false},
+        {"functions, match, caret is an ordinary character", "match", "^ab.*", "^abc", true},
+        {"functions, match, caret is an ordinary character", "match", "^ab.*", "^ab", true},
+        {"functions, match, dollar is an ordinary character", "match", ".*bc$", "abc", false},
+        {"functions, match, dollar is an ordinary character", "match", ".*bc$", "axc", false},
+        {"functions, match, dollar is an ordinary character", "match", ".*bc$", "ab", false},
+        {"functions, match, dollar is an ordinary character", "match", ".*bc$", "abcx", false},
+        {"functions, match, dollar is an ordinary character", "match", ".*bc$", "abc$", true},
+        {"functions, match, dollar is an ordinary character", "match", ".*bc$", "xbc$", true},
+        {"functions, match, caret in the middle", "match", "a^b", "a^b", true},
+        {"functions, match, caret in the middle", "match", "a^b", "ab", false},
+        {"functions, match, caret in the middle", "match", "a^b", "b", false},
+        {"functions, match, dollar in the middle", "match", "a$b", "a$b", true},
+        {"functions, match, dollar in the middle", "match", "a$b", "ab", false},
+        {"functions, match, dollar in the middle", "match", "a$b", "a", false},
         {"functions, search, at the end", "search", "a.*", "the end is ab", true},
         {"functions, search, at the start", "search", "a.*", "ab is at the start", true},
         {"functions, search, in the middle", "search", "a.*", "contains two matches", true},
@@ -133,6 +159,22 @@ class IRegexpComplianceTest {
         {"functions, search, escaped right square bracket", "search", "a[\\].]c", "x a.c y", true},
         {"functions, search, escaped right square bracket", "search", "a[\\].]c", "x a\u2028c y", false},
         {"functions, search, escaped right square bracket", "search", "a[\\].]c", "x a]c y", true},
+        {"functions, search, caret is an ordinary character", "search", "^b", "abc", false},
+        {"functions, search, caret is an ordinary character", "search", "^b", "bc", false},
+        {"functions, search, caret is an ordinary character", "search", "^b", "a^bc", true},
+        {"functions, search, dollar is an ordinary character", "search", "b$", "ab", false},
+        {"functions, search, dollar is an ordinary character", "search", "b$", "ab$c", true},
+        {"functions, search, dollar is an ordinary character", "search", "b$", "b", false},
+        {"functions, search, alternation", "search", "ab|cd", "xabx", true},
+        {"functions, search, alternation", "search", "ab|cd", "xcdx", true},
+        {"functions, search, alternation", "search", "ab|cd", "xacx", false},
+        {"functions, search, single-char escapes in character class", "search", "[\\n\\r\\t\\-\\^]", "a\nb", true},
+        {"functions, search, single-char escapes in character class", "search", "[\\n\\r\\t\\-\\^]", "a\rb", true},
+        {"functions, search, single-char escapes in character class", "search", "[\\n\\r\\t\\-\\^]", "a\tb", true},
+        {"functions, search, single-char escapes in character class", "search", "[\\n\\r\\t\\-\\^]", "a-b", true},
+        {"functions, search, single-char escapes in character class", "search", "[\\n\\r\\t\\-\\^]", "a^b", true},
+        {"functions, search, single-char escapes in character class", "search", "[\\n\\r\\t\\-\\^]", "anrtb", false},
+        {"functions, search, single-char escapes in character class", "search", "[\\n\\r\\t\\-\\^]", "a\\b", false},
         {"whitespace, functions, space between arg and comma", "search", "[a-z]+", "foo", true},
         {"whitespace, functions, space between arg and comma", "search", "[a-z]+", "123", false},
     };
